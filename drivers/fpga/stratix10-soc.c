@@ -267,6 +267,7 @@ static int s10_ops_write_init(struct fpga_manager *mgr,
 
 init_error:
 	stratix10_svc_done(priv->chan);
+init_done:
 	return ret;
 }
 
