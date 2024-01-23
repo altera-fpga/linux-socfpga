@@ -514,6 +514,7 @@
 				compatible = "snps,dwc3";
 				reg = <0x11000000 0x100000>;
 				interrupts = <GIC_SPI 94 IRQ_TYPE_LEVEL_HIGH>;
+				iommus = <&smmu 7>;
 				phys = <&usbphy0>, <&usbphy0>;
 				phy-names = "usb2-phy", "usb3-phy";
 				dr_mode = "host";
