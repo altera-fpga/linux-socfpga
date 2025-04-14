@@ -3189,6 +3189,7 @@ void *stratix10_svc_allocate_memory(struct stratix10_svc_chan *chan,
 						iova_pfn(&chan->ctrl->carveout.domain,
 									dma_addr));
 			free_pages((unsigned long)va, get_order(size));
+			kfree(pmem);
 			return ERR_PTR(-ENOMEM);
 		}
 
@@ -3197,8 +3198,10 @@ void *stratix10_svc_allocate_memory(struct stratix10_svc_chan *chan,
 		s = roundup(size, 1 << genpool->min_alloc_order);
 
 		va_gen_pool = gen_pool_alloc(genpool, s);
-		if (!va_gen_pool)
+		if (!va_gen_pool) {
+			kfree(pmem);
 			return ERR_PTR(-ENOMEM);
+		}
 
 		va = (void *)va_gen_pool;
 
@@ -3228,6 +3231,9 @@ EXPORT_SYMBOL_GPL(stratix10_svc_allocate_memory);
 void stratix10_svc_free_memory(struct stratix10_svc_chan *chan, void *kaddr)
 {
 	struct stratix10_svc_data_mem *pmem;
+
+	if (!chan || !kaddr)
+		return;
 
 	guard(mutex)(&svc_mem_lock);
 
