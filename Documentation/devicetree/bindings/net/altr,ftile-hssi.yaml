@@ -1,0 +1,77 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/net/altr,ftile-hssi.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: Altera F-tile HSSI interface
+
+maintainers:
+  - Subhransu S. Prusty <subhransu.sekhar.prusty@altera.com>
+  - Preetam Narayan <preetam.narayan@altera.com>
+
+description: |
+  Altera F-tile HSSI interface node describes an EHIP/MAC hardware port and
+  its HSSI subsystem. An ethernet netdev node may reference this interface.
+
+properties:
+  compatible:
+    const: altr,ftile-hssi-1.0
+
+  altr,hssiss:
+    description: Phandle to the HSSI subsystem node
+    $ref: /schemas/types.yaml#/definitions/phandle
+
+  altr,hssi-port:
+    description: HSSI port number for this interface
+    $ref: /schemas/types.yaml#/definitions/uint32
+    maximum: 19
+
+  altr,tile-chan:
+    description: Tile channel number used for CSR access
+    $ref: /schemas/types.yaml#/definitions/uint32
+    maximum: 15
+
+  altr,hssi-relative-port:
+    description: Bit position of this port in the pio_speed and
+      pio_datapath_reset registers
+    $ref: /schemas/types.yaml#/definitions/uint32
+    maximum: 31
+
+  reg:
+    description: Optional PIO resources, in the order given by reg-names
+    minItems: 1
+    maxItems: 2
+
+  reg-names:
+    minItems: 1
+    items:
+      - const: pio_speed
+      - const: pio_datapath_reset
+
+required:
+  - compatible
+  - altr,hssiss
+  - altr,hssi-port
+  - altr,tile-chan
+
+dependentRequired:
+  reg:
+    - reg-names
+    - altr,hssi-relative-port
+  reg-names:
+    - reg
+
+additionalProperties: false
+
+examples:
+  - |
+    ftile_hssi_0: ftile_hssi@88040270 {
+      compatible = "altr,ftile-hssi-1.0";
+      altr,tile-chan = <0x8>;
+      altr,hssi-port = <0x8>;
+      altr,hssi-relative-port = <0x0>;
+      altr,hssiss = <&hssiss_0_hssiss>;
+      reg = <0x88040270 0x4>, <0x88040290 0x4>;
+      reg-names = "pio_speed", "pio_datapath_reset";
+    };
