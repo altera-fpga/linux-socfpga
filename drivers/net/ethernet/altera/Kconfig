@@ -28,6 +28,14 @@ config ALTERA_TSE
 	  To compile this driver as a module, choose M here. The module
 	  will be called alteratse.
 
+config ALTERA_FPGA_ETHSS
+	bool "Altera Ethernet MAC driver"
+	help
+	  Say Y here to enable support for Ethernet MAC in FPGA design.
+	  It connects the MAC to Linux networking through DMA and phylink.
+
+	  If unsure, say N.
+
 config ALTERA_HSSISS
 	tristate "Altera FPGA HSSI Subsystem support"
 	depends on HAS_IOMEM
@@ -38,4 +46,5 @@ config ALTERA_HSSISS
 	  To compile this driver as a module, choose M here. The module
 	  will be called altera-hssiss.
 
+source "drivers/net/ethernet/altera/ethss_drv/Kconfig"
 endif

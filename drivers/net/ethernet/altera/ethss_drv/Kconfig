@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Altera device configuration
+# Copyright (C) 2026 Altera Corporation. All rights reserved
+
+
+config ALTERA_FPGA_FTILE_HSSI
+	tristate "Altera FPGA F-tile HSSI Ethernet support"
+	depends on ALTERA_FPGA_ETHSS
+	depends on ALTERA_HSSISS
+	depends on OF
+	depends on HAS_IOMEM
+	help
+	  This driver supports the Ethernet MAC, EHIP, and PTP interfaces
+	  implemented in Altera FPGA F-tile designs. It registers the F-tile
+	  interface with the parent HSSI subsystem.
+
+	  To compile this driver as a module, choose M here. The module
+	  will be called altera-ftile-hssi.
