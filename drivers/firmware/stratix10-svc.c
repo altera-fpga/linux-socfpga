@@ -38,9 +38,9 @@
  *
  * SVC_NUM_CHANNEL - number of channel supported by service layer driver
  *
- * FPGA_CONFIG_DATA_CLAIM_TIMEOUT_MS - claim back the submitted buffer(s)
- * from the secure world for FPGA manager to reuse, or to free the buffer(s)
- * when all bit-stream data had be send.
+ * FPGA_CONFIG_DATA_CLAIM_TIMEOUT_MS - maximum time without a returned buffer
+ * while claiming back the submitted buffer(s) from the secure world, after
+ * which the claim is failed with SVC_STATUS_ERROR.
  *
  * FPGA_CONFIG_POLL_INTERVAL_MS_FAST - interval for polling the service status
  * at secure world for fast response commands. Interval is set to 20ms.
@@ -295,7 +295,6 @@ struct stratix10_async_ctrl {
  * @node: list management
  * @genpool: memory pool pointing to the memory region
  * @task: pointer to the thread task which handles SMC or HVC call
- * @complete_status: state for completion
  * @invoke_fn: function to issue secure monitor call or hypervisor call
  * @svc: manages the list of client svc drivers
  * @actrl: async control structure
@@ -315,7 +314,6 @@ struct stratix10_svc_controller {
 	int num_active_client;
 	struct list_head node;
 	struct gen_pool *genpool;
-	struct completion complete_status;
 	svc_invoke_fn *invoke_fn;
 	struct stratix10_svc *svc;
 	struct stratix10_async_ctrl actrl;
@@ -394,18 +392,24 @@ static void *svc_pa_to_va(unsigned long addr)
  *
  * Claim back the submitted buffers from the secure world and pass buffer
  * back to service client (FPGA manager, etc) for reuse.
+ *
+ * The secure world reports BUSY for as long as submitted buffers are
+ * outstanding, including after the SDM has stopped processing a bad
+ * bitstream. Give up when no buffer has been returned for
+ * FPGA_CONFIG_DATA_CLAIM_TIMEOUT_MS, or on any other status, and report
+ * SVC_STATUS_ERROR so that the client does not wait for buffers that will
+ * never come back. Stop polling without a report if the thread is asked to
+ * stop.
  */
 static void svc_thread_cmd_data_claim(struct stratix10_svc_controller *ctrl,
 				      struct stratix10_svc_data *p_data,
 				      struct stratix10_svc_cb_data *cb_data)
 {
+	unsigned long timeout = msecs_to_jiffies(FPGA_CONFIG_DATA_CLAIM_TIMEOUT_MS);
+	unsigned long deadline = jiffies + timeout;
 	struct arm_smccc_res res;
-	unsigned long timeout;
 	void *buf_claim_addr[4] = {NULL};
 	int buf_claim_count = 0;
-
-	reinit_completion(&ctrl->complete_status);
-	timeout = msecs_to_jiffies(FPGA_CONFIG_DATA_CLAIM_TIMEOUT_MS);
 
 	pr_debug("%s: claim back the submitted buffer\n", __func__);
 	do {
@@ -415,7 +419,6 @@ static void svc_thread_cmd_data_claim(struct stratix10_svc_controller *ctrl,
 		if (res.a0 == INTEL_SIP_SMC_STATUS_OK) {
 			if (!res.a1) {
 				/* Transaction of 4 blocks are now done */
-				complete(&ctrl->complete_status);
 				cb_data->status = BIT(SVC_STATUS_BUFFER_DONE);
 				cb_data->kaddr1 = buf_claim_addr[0];
 				cb_data->kaddr2 = buf_claim_addr[1];
@@ -423,7 +426,7 @@ static void svc_thread_cmd_data_claim(struct stratix10_svc_controller *ctrl,
 				cb_data->kaddr4 = buf_claim_addr[3];
 				p_data->chan->scl->receive_cb(p_data->chan->scl,
 				cb_data);
-				break;
+				return;
 			}
 			if (buf_claim_count < 4) {
 				buf_claim_addr[buf_claim_count]
@@ -440,10 +443,30 @@ static void svc_thread_cmd_data_claim(struct stratix10_svc_controller *ctrl,
 				= svc_pa_to_va(res.a3);
 				buf_claim_count++;
 			}
+			deadline = jiffies + timeout;
+			continue;
 		}
-	} while (res.a0 == INTEL_SIP_SMC_STATUS_OK ||
-		 res.a0 == INTEL_SIP_SMC_STATUS_BUSY ||
-		 wait_for_completion_timeout(&ctrl->complete_status, timeout));
+
+		if (res.a0 != INTEL_SIP_SMC_STATUS_BUSY)
+			break;
+
+		usleep_range(1000, 2000);
+	} while (time_before(jiffies, deadline) && !kthread_should_stop());
+
+	/*
+	 * The client stops this thread only after it has given up on the
+	 * request, so a callback now would leave stale status behind.
+	 */
+	if (kthread_should_stop())
+		return;
+
+	pr_err("%s: buffer claim failed, status 0x%lx\n", __func__, res.a0);
+	cb_data->status = BIT(SVC_STATUS_ERROR);
+	cb_data->kaddr1 = NULL;
+	cb_data->kaddr2 = NULL;
+	cb_data->kaddr3 = NULL;
+	cb_data->kaddr4 = NULL;
+	p_data->chan->scl->receive_cb(p_data->chan->scl, cb_data);
 }
 
 /**
@@ -3425,7 +3448,6 @@ static int stratix10_svc_drv_probe(struct platform_device *pdev)
 	controller->invoke_fn = invoke_fn;
 	controller->is_smmu_enabled = false;
 	controller->sdm_dma_addr_offset = 0x0;
-	init_completion(&controller->complete_status);
 
 	ret = stratix10_svc_async_init(controller);
 	if (ret == -EOPNOTSUPP) {
