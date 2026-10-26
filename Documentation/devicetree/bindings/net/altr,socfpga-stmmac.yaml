@@ -11,8 +11,11 @@ maintainers:
 
 description:
   This binding describes the Altera SOCFPGA SoC implementation of the
-  Synopsys DWMAC for the Cyclone5, Arria5, Stratix10, Agilex5 and Agilex7
-  families of chips.
+  Synopsys DWMAC for the Cyclone5, Arria5, Stratix10, Agilex5, Agilex7
+  and Agilex27 families of chips.
+  Agilex27 25GMAC uses altr,socfpga-dw25gmac. That compatible selects
+  PDMA Tx/Rx EXTCFG programming, the VDMA descriptor cache, RBSZ[14:5],
+  and split-header disable.
   # TODO: Determine how to handle the Arria10 reset-name, stmmaceth-ocp, that
   # does not validate against net/snps,dwmac.yaml.
 
@@ -24,6 +27,7 @@ select:
           - altr,socfpga-stmmac
           - altr,socfpga-stmmac-a10-s10
           - altr,socfpga-stmmac-agilex5
+          - altr,socfpga-dw25gmac
 
   required:
     - compatible
@@ -46,6 +50,10 @@ properties:
       - items:
           - const: altr,socfpga-stmmac-agilex5
           - const: snps,dwxgmac-2.10
+      - items:
+          - const: altr,socfpga-dw25gmac
+          - const: snps,dwxgmac-2.10
+          - const: snps,dwxgmac
 
   clocks:
     minItems: 1
@@ -124,6 +132,11 @@ properties:
     $ref: /schemas/types.yaml#/definitions/phandle
     description:
       Should be the phandle to the gmii to sgmii converter soft IP.
+
+  altr,smtg-hub:
+    $ref: /schemas/types.yaml#/definitions/flag
+    description:
+      Indicates the MAC is connected to the SMTG hub.
 
   altr,sysmgr-syscon:
     $ref: /schemas/types.yaml#/definitions/phandle-array
