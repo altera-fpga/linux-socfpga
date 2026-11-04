@@ -107,13 +107,14 @@
 
 &spi0 {
 	status = "okay";
-	flash@0 {
-		status = "okay";
+	/* Microchip 25AA128 on SPIM0 CS0 (Simics spi_eeprom). */
+	eeprom@0 {
+		compatible = "microchip,25aa128", "atmel,at25";
 		reg = <0>;
-		compatible = "jedec,spi-nor";
-		spi-max-frequency = <1000000>;
-		spi-rx-bus-width = <1>;
-		spi-tx-bus-width = <1>;
+		spi-max-frequency = <10000000>;
+		pagesize = <64>;
+		size = <16384>;
+		address-width = <16>;
 	};
 };
 
