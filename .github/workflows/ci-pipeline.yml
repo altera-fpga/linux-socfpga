@@ -37,7 +37,7 @@ jobs:
 
   #wrapper around ci-pipeline/ci-check-pr-status for PR to capture status
   ci-check-pr-status:
-    runs-on: [ arc, lapwing, workspace_type=tmp-workspace ]
+    runs-on: [ arc, lapwing-aws, workspace_type=tmp-workspace ]
     needs: [ci-pipeline]
     if: always()
     steps:
