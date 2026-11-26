@@ -170,8 +170,8 @@
 			qsfp-lane = <0x0>;
 			altr,has-ptp;
 			ptp_accu_mode = "Advanced";
-			ptp_tx_routing_adj = <10715>; // 0.1635 * 65536
-			ptp_rx_routing_adj = <15417>; // 0.23525 * 65536
+			ptp_tx_routing_adj = <22806>; // 0.348 * 65536
+			ptp_rx_routing_adj = <18120>; // 0.2765 * 65536
 			status = "okay";
 			altr,has-anlt;
 			autoneg_enabled = "yes";
@@ -277,8 +277,8 @@
 			qsfp-lane = <0x0>;
 			altr,has-ptp;
 			ptp_accu_mode = "Advanced";
-			ptp_tx_routing_adj = <19939>; // 0.30425 * 65536
-			ptp_rx_routing_adj = <14467>; // 0.22075 * 65536
+			ptp_tx_routing_adj = <36683>; // 0.55975 * 65536
+			ptp_rx_routing_adj = <21037>; // 0.321 * 65536
 			status = "okay";
 			altr,has-anlt;
 			autoneg_enabled = "yes";
