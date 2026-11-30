@@ -105,6 +105,8 @@ struct stmmac_dma_cfg {
 	bool multi_irq_en;
 	bool dche;
 	bool atds;
+	/* VDMA/PDMA: program *EXTCFG via IND; RBSZ is [14:5] */
+	bool pdma_extcfg;
 };
 
 #define AXI_BLEN	7

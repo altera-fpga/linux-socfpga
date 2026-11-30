@@ -256,8 +256,11 @@ static int phylink_interface_max_speed(phy_interface_t interface)
 	case PHY_INTERFACE_MODE_QSGMII:
 	case PHY_INTERFACE_MODE_QUSGMII:
 	case PHY_INTERFACE_MODE_SGMII:
-	case PHY_INTERFACE_MODE_GMII:
 		return SPEED_1000;
+
+	case PHY_INTERFACE_MODE_GMII:
+		/* XGMAC supports GMII at 1G and 2.5G (SS_2500_GMII). */
+		return SPEED_2500;
 
 	case PHY_INTERFACE_MODE_2500BASEX:
 	case PHY_INTERFACE_MODE_10G_QXGMII:

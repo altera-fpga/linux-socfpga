@@ -292,6 +292,15 @@ unsigned long phy_caps_from_interface(phy_interface_t interface)
 		link_caps |= BIT(LINK_CAPA_2500FD);
 		fallthrough;
 
+	case PHY_INTERFACE_MODE_GMII:
+		/*
+		 * Classic GMII is 1G; Synopsys XGMAC also runs GMII at 2.5G
+		 * (MAC_CONF.SS = SS_2500_GMII). Allow 2500FD so fixed-link
+		 * speed=<2500> with phy-mode = "gmii" validates.
+		 */
+		link_caps |= BIT(LINK_CAPA_2500FD);
+		fallthrough;
+
 	case PHY_INTERFACE_MODE_RGMII_TXID:
 	case PHY_INTERFACE_MODE_RGMII_RXID:
 	case PHY_INTERFACE_MODE_RGMII_ID:
@@ -300,7 +309,6 @@ unsigned long phy_caps_from_interface(phy_interface_t interface)
 	case PHY_INTERFACE_MODE_QSGMII:
 	case PHY_INTERFACE_MODE_QUSGMII:
 	case PHY_INTERFACE_MODE_SGMII:
-	case PHY_INTERFACE_MODE_GMII:
 		link_caps |= BIT(LINK_CAPA_1000HD) | BIT(LINK_CAPA_1000FD);
 		fallthrough;
 

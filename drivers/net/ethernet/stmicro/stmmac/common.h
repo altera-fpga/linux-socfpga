@@ -42,6 +42,9 @@
 /* Device ID */
 #define DWXGMAC_ID		0x76
 #define DWXLGMAC_ID		0x27
+/* Veloce emu RTL: GMAC4_VERSION reg != silicon/Simics (0x76/0x31) */
+#define DWXGMAC_VELOCE_KM_CORE_ID	0x42
+#define DWXGMAC_VELOCE_KM_DEV_ID	0x55
 
 static inline bool dwmac_is_xmac(enum dwmac_core_type core_type)
 {

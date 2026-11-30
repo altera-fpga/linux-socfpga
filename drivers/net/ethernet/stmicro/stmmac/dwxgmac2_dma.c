@@ -8,6 +8,142 @@
 #include "stmmac.h"
 #include "dwxgmac2.h"
 
+static int dwxgmac2_ind_wait(void __iomem *ioaddr)
+{
+	u32 busy;
+
+	return readl_poll_timeout(ioaddr + XGMAC_DMA_IND_CTRL, busy,
+				  !(busy & XGMAC_DMA_IND_OB), 0, 10000);
+}
+
+static int dwxgmac2_ind_write(void __iomem *ioaddr, u32 msel, u32 chan, u32 val)
+{
+	u32 ctrl = (msel << XGMAC_DMA_IND_MSEL_SHIFT) |
+		   (chan << XGMAC_DMA_IND_AOFF_SHIFT) |
+		   XGMAC_DMA_IND_OB;
+
+	writel(val, ioaddr + XGMAC_DMA_IND_DATA);
+	writel(ctrl, ioaddr + XGMAC_DMA_IND_CTRL);
+
+	return dwxgmac2_ind_wait(ioaddr);
+}
+
+static int dwxgmac2_ind_read(void __iomem *ioaddr, u32 msel, u32 chan, u32 *val)
+{
+	u32 ctrl = (msel << XGMAC_DMA_IND_MSEL_SHIFT) |
+		   (chan << XGMAC_DMA_IND_AOFF_SHIFT) |
+		   XGMAC_DMA_IND_CMD_TYPE | XGMAC_DMA_IND_OB;
+	int ret;
+
+	writel(ctrl, ioaddr + XGMAC_DMA_IND_CTRL);
+	ret = dwxgmac2_ind_wait(ioaddr);
+	if (ret)
+		return ret;
+
+	*val = readl(ioaddr + XGMAC_DMA_IND_DATA);
+	return 0;
+}
+
+static int dwxgmac2_pdma_prog_descctrl(void __iomem *ioaddr, u32 msel,
+				       u32 chan)
+{
+	u32 val;
+	int ret;
+
+	ret = dwxgmac2_ind_read(ioaddr, msel, chan, &val);
+	if (ret)
+		return ret;
+
+	val &= ~(XGMAC_VDMA_DESCCTRL_DCSZ | XGMAC_VDMA_DESCCTRL_DPS);
+	val |= XGMAC_VDMA_DESCCTRL_DCSZ_256;
+	/* PDF alt performance: 0x23 = DCSZ=256, DPS=4 (prefetch at 12/16). */
+	val |= (XGMAC_VDMA_DESCCTRL_DPS_12 << XGMAC_VDMA_DESCCTRL_DPS_SHIFT);
+
+	return dwxgmac2_ind_write(ioaddr, msel, chan, val);
+}
+
+/* Databook §14.3: pulse DSCB after DCSZ and list addresses; wait until 0. */
+static void dwxgmac2_pdma_pulse_dscb(struct stmmac_priv *priv,
+				     void __iomem *ioaddr)
+{
+	u32 val;
+	int ret;
+
+	val = readl(ioaddr + XGMAC_DMA_MODE);
+	writel(val | XGMAC_DSCB, ioaddr + XGMAC_DMA_MODE);
+	ret = readl_poll_timeout(ioaddr + XGMAC_DMA_MODE, val,
+				 !(val & XGMAC_DSCB), 0, 10000);
+	if (ret)
+		netdev_err(priv->dev,
+			   "Agilex27 VDMA DSCB timeout DMA_MODE=0x%08x\n",
+			   readl(ioaddr + XGMAC_DMA_MODE));
+	else
+		netdev_info(priv->dev,
+			    "Agilex27 VDMA DSCB done DMA_MODE=0x%08x\n",
+			    readl(ioaddr + XGMAC_DMA_MODE));
+}
+
+static int dwxgmac2_pdma_prog_rx(void __iomem *ioaddr, u32 chan, u32 rxpbl,
+				 bool pblx8)
+{
+	u32 rxext;
+	int ret;
+
+	ret = dwxgmac2_ind_read(ioaddr, XGMAC_DMA_IND_MSEL_RXEXTCFG, chan,
+				&rxext);
+	if (ret)
+		return ret;
+
+	/* Keep ORRQ/OWRQ and other reset defaults; only update PBL + map. */
+	rxext &= ~(XGMAC_PDMA_RXEXTCFG_RXPBL | XGMAC_PDMA_RXEXTCFG_RPBLX8 |
+		   XGMAC_PDMA_RXEXTCFG_RP2TCMP);
+	rxext |= XGMAC_PDMA_RXEXTCFG_RXPEN;
+	rxext |= (rxpbl << XGMAC_PDMA_RXEXTCFG_RXPBL_SHIFT) &
+		 XGMAC_PDMA_RXEXTCFG_RXPBL;
+	if (pblx8)
+		rxext |= XGMAC_PDMA_RXEXTCFG_RPBLX8;
+	/* 1-to-1 PDMA → TC mapping (upstream dw25gmac). */
+	rxext |= (chan << XGMAC_PDMA_RXEXTCFG_RP2TCMP_SHIFT) &
+		 XGMAC_PDMA_RXEXTCFG_RP2TCMP;
+
+	ret = dwxgmac2_ind_write(ioaddr, XGMAC_DMA_IND_MSEL_RXEXTCFG, chan,
+				 rxext);
+	if (ret)
+		return ret;
+
+	return dwxgmac2_pdma_prog_descctrl(ioaddr,
+					   XGMAC_DMA_IND_MSEL_RXDESCCTRL, chan);
+}
+
+static int dwxgmac2_pdma_prog_tx(void __iomem *ioaddr, u32 chan, u32 txpbl,
+				 bool pblx8)
+{
+	u32 txext;
+	int ret;
+
+	ret = dwxgmac2_ind_read(ioaddr, XGMAC_DMA_IND_MSEL_TXEXTCFG, chan,
+				&txext);
+	if (ret)
+		return ret;
+
+	txext &= ~(XGMAC_PDMA_TXEXTCFG_TXPBL | XGMAC_PDMA_TXEXTCFG_TPBLX8 |
+		   XGMAC_PDMA_TXEXTCFG_TP2TCMP);
+	txext |= (txpbl << XGMAC_PDMA_TXEXTCFG_TXPBL_SHIFT) &
+		 XGMAC_PDMA_TXEXTCFG_TXPBL;
+	if (pblx8)
+		txext |= XGMAC_PDMA_TXEXTCFG_TPBLX8;
+	txext |= (chan << XGMAC_PDMA_TXEXTCFG_TP2TCMP_SHIFT) &
+		 XGMAC_PDMA_TXEXTCFG_TP2TCMP;
+
+	ret = dwxgmac2_ind_write(ioaddr, XGMAC_DMA_IND_MSEL_TXEXTCFG, chan,
+				 txext);
+	if (ret)
+		return ret;
+
+	return dwxgmac2_pdma_prog_descctrl(ioaddr,
+					   XGMAC_DMA_IND_MSEL_TXDESCCTRL, chan);
+}
+
 static int dwxgmac2_dma_reset(void __iomem *ioaddr)
 {
 	u32 value = readl(ioaddr + XGMAC_DMA_MODE);
@@ -58,15 +194,45 @@ static void dwxgmac2_dma_init_rx_chan(struct stmmac_priv *priv,
 				      struct stmmac_dma_cfg *dma_cfg,
 				      dma_addr_t phy, u32 chan)
 {
-	u32 rxpbl = dma_cfg->rxpbl ?: dma_cfg->pbl;
-	u32 value;
+	if (dma_cfg->pdma_extcfg) {
+		u32 value;
 
-	value = readl(ioaddr + XGMAC_DMA_CH_RX_CONTROL(chan));
-	value = u32_replace_bits(value, rxpbl, XGMAC_RxPBL);
-	writel(value, ioaddr + XGMAC_DMA_CH_RX_CONTROL(chan));
+		/*
+		 * RXPEN|RxPBL=1 (bring-up). Keep DESCCTRL 0x23 (DPS=4).
+		 * PBL256 was slower on Veloce; isolate prefetch vs burst.
+		 */
+		if (dwxgmac2_pdma_prog_rx(ioaddr, chan, 1, false))
+			netdev_err(priv->dev,
+				   "PDMA RXEXTCFG IND write failed (ch%u)\n",
+				   chan);
+		else
+			netdev_info(priv->dev,
+				    "Agilex27 PDMA RX ch%u: RXPEN|PBL=1 DESCCTRL DCSZ=256 DPS=4 (0x23)\n",
+				    chan);
+
+		/* 1-to-1 VDMA → TC mapping (upstream dw25gmac). */
+		value = readl(ioaddr + XGMAC_DMA_CH_RX_CONTROL(chan));
+		value &= ~XGMAC_RVDMA2TCMP;
+		value |= (chan << XGMAC_RVDMA2TCMP_SHIFT) & XGMAC_RVDMA2TCMP;
+		writel(value, ioaddr + XGMAC_DMA_CH_RX_CONTROL(chan));
+	} else {
+		u32 rxpbl = dma_cfg->rxpbl ?: dma_cfg->pbl;
+		u32 value = readl(ioaddr + XGMAC_DMA_CH_RX_CONTROL(chan));
+
+		value = u32_replace_bits(value, rxpbl, XGMAC_RxPBL);
+		writel(value, ioaddr + XGMAC_DMA_CH_RX_CONTROL(chan));
+	}
 
 	writel(upper_32_bits(phy), ioaddr + XGMAC_DMA_CH_RxDESC_HADDR(chan));
 	writel(lower_32_bits(phy), ioaddr + XGMAC_DMA_CH_RxDESC_LADDR(chan));
+	netdev_info(priv->dev,
+		    "RX ch%u HADDR=0x%08x LADDR=0x%08x phy=%pad\n",
+		    chan,
+		    readl(ioaddr + XGMAC_DMA_CH_RxDESC_HADDR(chan)),
+		    readl(ioaddr + XGMAC_DMA_CH_RxDESC_LADDR(chan)),
+		    &phy);
+	if (dma_cfg->pdma_extcfg)
+		dwxgmac2_pdma_pulse_dscb(priv, ioaddr);
 }
 
 static void dwxgmac2_dma_init_tx_chan(struct stmmac_priv *priv,
@@ -75,14 +241,42 @@ static void dwxgmac2_dma_init_tx_chan(struct stmmac_priv *priv,
 				      dma_addr_t phy, u32 chan)
 {
 	u32 txpbl = dma_cfg->txpbl ?: dma_cfg->pbl;
-	u32 value;
 
-	value = readl(ioaddr + XGMAC_DMA_CH_TX_CONTROL(chan));
-	value = u32_replace_bits(value, txpbl, XGMAC_TxPBL);
-	writel(value, ioaddr + XGMAC_DMA_CH_TX_CONTROL(chan));
+	if (dma_cfg->pdma_extcfg) {
+		u32 value;
+
+		/* TxPBL=1; DESCCTRL stays 0x23 (DPS=4) */
+		if (dwxgmac2_pdma_prog_tx(ioaddr, chan, 1, false))
+			netdev_err(priv->dev,
+				   "PDMA TXEXTCFG IND write failed (ch%u)\n",
+				   chan);
+		else
+			netdev_info(priv->dev,
+				    "Agilex27 PDMA TX ch%u: TxPBL=1 pblx8=0 TP2TCMP=%u DESCCTRL DCSZ=256 DPS=4 (0x23)\n",
+				    chan, chan);
+
+		/* 1-to-1 VDMA → TC mapping (upstream dw25gmac). */
+		value = readl(ioaddr + XGMAC_DMA_CH_TX_CONTROL(chan));
+		value &= ~XGMAC_TVDMA2TCMP;
+		value |= (chan << XGMAC_TVDMA2TCMP_SHIFT) & XGMAC_TVDMA2TCMP;
+		writel(value, ioaddr + XGMAC_DMA_CH_TX_CONTROL(chan));
+	} else {
+		u32 value = readl(ioaddr + XGMAC_DMA_CH_TX_CONTROL(chan));
+
+		value = u32_replace_bits(value, txpbl, XGMAC_TxPBL);
+		writel(value, ioaddr + XGMAC_DMA_CH_TX_CONTROL(chan));
+	}
 
 	writel(upper_32_bits(phy), ioaddr + XGMAC_DMA_CH_TxDESC_HADDR(chan));
 	writel(lower_32_bits(phy), ioaddr + XGMAC_DMA_CH_TxDESC_LADDR(chan));
+	netdev_info(priv->dev,
+		    "TX ch%u HADDR=0x%08x LADDR=0x%08x phy=%pad\n",
+		    chan,
+		    readl(ioaddr + XGMAC_DMA_CH_TxDESC_HADDR(chan)),
+		    readl(ioaddr + XGMAC_DMA_CH_TxDESC_LADDR(chan)),
+		    &phy);
+	if (dma_cfg->pdma_extcfg)
+		dwxgmac2_pdma_pulse_dscb(priv, ioaddr);
 }
 
 static void dwxgmac2_dma_axi(void __iomem *ioaddr, struct stmmac_axi *axi)
@@ -565,7 +759,13 @@ static void dwxgmac2_set_bfsize(struct stmmac_priv *priv, void __iomem *ioaddr,
 	u32 value;
 
 	value = readl(ioaddr + XGMAC_DMA_CH_RX_CONTROL(chan));
-	value = u32_replace_bits(value, bfsize, XGMAC_RBSZ);
+	if (priv->plat->dma_cfg->pdma_extcfg) {
+		/* RBSZ[14:5]: byte size with [4:0] ignored */
+		value &= ~XGMAC_RBSZ_KM;
+		value |= bfsize & XGMAC_RBSZ_KM;
+	} else {
+		value = u32_replace_bits(value, bfsize, XGMAC_RBSZ);
+	}
 	writel(value, ioaddr + XGMAC_DMA_CH_RX_CONTROL(chan));
 }
 
