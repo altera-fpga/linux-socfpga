@@ -12,9 +12,8 @@
 		serial0 = &uart0;
 		serial1 = &uart1;
 		serial2 = &uart2;
-		ethernet0 = &gmac1;
-		ethernet1 = &gmac2;
-
+		ethernet0 = &gmac0;
+		ethernet1 = &gmac1;
 	};
 
 	chosen {
@@ -56,17 +55,45 @@
 	status = "okay";
 };
 
-&gmac1 {
+/* gmac0 and gmac1 use the same RGMII fixed-link so the two EMACs
+ * stay compatible. 1000 reports fixed/rgmii at 1Gbps/Full.
+ */
+&gmac0 {
 	status = "okay";
-	/* TX/RX delays are on the PCB */
-	phy-mode = "rgmii";
-
+	phy-mode = "rgmii"; /* Simics fixed link, no PCB delay */
 	max-frame-size = <9000>;
-
+	max-speed = <1000>;
 	fixed-link {
 		speed = <1000>;
 		full-duplex;
 	};
+};
+
+&gmac1 {
+	status = "okay";
+	phy-mode = "rgmii"; /* Simics fixed link, no PCB delay */
+	max-frame-size = <9000>;
+	max-speed = <1000>;
+	fixed-link {
+		speed = <1000>;
+		full-duplex;
+	};
+};
+
+&mtl_rx_emac0_setup {
+	snps,rx-queues-to-use = <1>;
+};
+
+&mtl_tx_emac0_setup {
+	snps,tx-queues-to-use = <1>;
+};
+
+&mtl_rx_emac1_setup {
+	snps,rx-queues-to-use = <1>;
+};
+
+&mtl_tx_emac1_setup {
+	snps,tx-queues-to-use = <1>;
 };
 
 &watchdog0 {
